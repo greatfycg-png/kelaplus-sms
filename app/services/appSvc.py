@@ -19,7 +19,7 @@ except ImportError:
         platform = "unknown"
 
 # local imports
-from services.postApi import PosiApiServer, set_api_logger, set_serial_port
+from services.postApi import PosiApiServer, set_api_logger, set_serial_port, relais_sms
 from services.logSvc import LogService
 from services.config import app_name
 
@@ -135,6 +135,12 @@ def app_service_thread():
 
     write_resp() # blank the old file
 
+    # Kelaplus : SMS par internet — le téléphone guette les demandes de l'ordinateur sur le relais en ligne, même hors du Wi-Fi de l'école.
+    try:
+        relais_sms.demarrer()
+    except Exception as e:
+        print(f"SMS par internet : démarrage impossible : {e}")
+
     # keep alive the service & check for requests
     try:
         while running:
@@ -161,6 +167,7 @@ def app_service_thread():
     except Exception as e:
         print(f"Error in service loop: {e}")
     finally:
+        relais_sms.arreter()
         # Stop the API server if it is still running
         if api_started:
             api_server_control("stop")

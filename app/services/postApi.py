@@ -18,6 +18,7 @@ from services.smsApi import SmsCrossPlatform, clean_and_validate_phone
 from services.logSvc import LogService
 from services.config import app_name, __version__ as app_version
 from services import pairing
+from services import relaisSms
 from services import historique
 from services import simRouting
 from services import soldeSms
@@ -119,6 +120,32 @@ def get_api_keys() -> dict:
         with open(keys_path, "r") as kf:
             api_keys = json.load(kf)
     return api_keys
+
+def envoyer_sms_direct(number: str, text: str, nom_client: str = "") -> bool:
+    """ Envoie un SMS par la carte SIM du téléphone (Wi-Fi : POST /sms/ ; internet : relais, services/relaisSms.py). ValueError si le numéro est inutilisable. """
+    valid_phone = clean_and_validate_phone(number)
+    if not valid_phone:
+        raise ValueError("Invalid phone number")
+
+    # Kelaplus : téléphone double SIM, la SIM de l'opérateur du destinataire (06 → MTN, 05/04 → Airtel ; services/simRouting.py).
+    sim = None
+    try:
+        sim = simRouting.choisir_sim(valid_phone, simRouting.sims_actives(), simRouting.lire_reglages())
+    except Exception as e:
+        print(f"SIM : choix impossible, SIM par défaut : {e}")
+    stat = sms_api.send_sms(valid_phone, text, sim["id"] if sim else None)
+    # Kelaplus : chaque envoi est gardé dans l'historique du téléphone (onglet « Historique »).
+    try:
+        historique.ajouter(valid_phone, text, bool(stat), nom_client, sim["operateur"] if sim else "")
+    except Exception as e:
+        print(f"Historique non enregistré : {e}")
+    if stat:
+        print(f"SMS dispatched to: {valid_phone}")
+        log_activities(f"SMS dispatched to: {valid_phone}")
+    else:
+        print(f"SMS failed to: {valid_phone}")
+        log_activities(f"SMS failed to: {valid_phone}")
+    return bool(stat)
 
 # data formatting for request
 class SmsData(BaseModel):
@@ -258,31 +285,13 @@ async def process_sms_req(
     print(f"Authenticated request from: {client_ip}")
     log_activities(f"Authenticated request from: {client_ip}")
 
-    valid_phone = clean_and_validate_phone(item.number)
-    if not valid_phone:
+    try:
+        stat = envoyer_sms_direct(item.number, item.text, (client or {}).get("name", ""))
+    except ValueError:
         raise HTTPException(
             status_code=400,
             detail="Invalid phone number",
         )
-
-    # Kelaplus : téléphone double SIM, la SIM de l'opérateur du destinataire (06 → MTN, 05/04 → Airtel ; services/simRouting.py).
-    sim = None
-    try:
-        sim = simRouting.choisir_sim(valid_phone, simRouting.sims_actives(), simRouting.lire_reglages())
-    except Exception as e:
-        print(f"SIM : choix impossible, SIM par défaut : {e}")
-    stat = sms_api.send_sms(valid_phone, item.text, sim["id"] if sim else None)
-    # Kelaplus : chaque envoi est gardé dans l'historique du téléphone (onglet « Historique »).
-    try:
-        historique.ajouter(valid_phone, item.text, bool(stat), (client or {}).get("name", ""), sim["operateur"] if sim else "")
-    except Exception as e:
-        print(f"Historique non enregistré : {e}")
-    if stat:
-        print(f"SMS dispatched to: {valid_phone}")
-        log_activities(f"SMS dispatched to: {valid_phone}")
-    else:
-        print(f"SMS failed to: {valid_phone}")
-        log_activities(f"SMS failed to: {valid_phone}")
 
     if server.kivyCallback:
         Thread(
@@ -337,6 +346,36 @@ async def kelaplus_pair_etat(id_demande: str):
     if etat.get("statut") == "accepte":
         log_activities("Kelaplus connecté : la clé a été remise à l'ordinateur")
     return etat
+
+class RelaisData(BaseModel):
+    url: str
+    cle: str
+    canal: str
+    secret: str
+    poste: str = ""
+
+# SMS par internet : les accès au relais remis par l'ordinateur (services/relaisSms.py).
+fichier_relais_sms = join(config_dir, "relais_sms.json")
+
+def traiter_demande_relais(demande: dict):
+    """ Une demande venue du relais internet : un SMS à envoyer, ou une simple vérification (ping). Renvoie (statut, corps) comme le ferait POST /sms/. """
+    if demande.get("c") == "ping":
+        return 200, {"service": "kelaplus-sms", "version": app_version, "appareil": pairing.nom_appareil(), "soldes": _soldes_sans_erreur()}
+    try:
+        ok = envoyer_sms_direct(str(demande.get("number", "")), str(demande.get("text", "")), "internet")
+    except ValueError:
+        return 400, {"detail": "Invalid phone number"}
+    return (200, {"stat": True}) if ok else (500, {"detail": "Le téléphone n'a pas pu envoyer le SMS (permission SMS, carte SIM ou réseau)."})
+
+relais_sms = relaisSms.RelaisSms(traiter_demande_relais, fichier_relais_sms)
+
+@app.post("/kelaplus/relais")
+async def kelaplus_relais(item: RelaisData, request: Request, client: dict = Depends(verify_api_key)):
+    """ L'ordinateur jumelé remet l'accès au relais internet (sur le Wi-Fi, avec sa clé API) : le téléphone peut ensuite recevoir ses demandes d'envoi de partout. """
+    if not relaisSms.enregistrer_acces(fichier_relais_sms, item.model_dump()):
+        raise HTTPException(status_code=400, detail="Accès au relais invalide")
+    log_activities(f"SMS par internet activé pour {item.poste or 'un ordinateur'}")
+    return {"ok": True, "version": app_version}
 
 @app.post("/control/")
 async def internal_control(item: ControlData, request: Request):
