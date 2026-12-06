@@ -40,6 +40,21 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install buildozer "cython<3" virtualenv
 
+      - name: Buildozer sans les build-tools en préversion
+        # Buildozer 1.6.0 installe toujours les build-tools les plus récents : la préversion « 38.0.0rc1 », publiée par Google, est introuvable à l'installation
+        # et la compilation s'arrêtait (« Aidl not found »). On l'écarte : seules les versions finales sont retenues.
+        run: |
+          python - <<'PY'
+          import pathlib
+          import buildozer.targets.android as a
+          p = pathlib.Path(a.__file__)
+          s = p.read_text()
+          old = "            build_tools_versions.append(parse(version))"
+          new = "            if not any(m in version for m in ('rc', 'alpha', 'beta')):\n                build_tools_versions.append(parse(version))"
+          assert old in s, 'buildozer a change : correctif a revoir'
+          p.write_text(s.replace(old, new))
+          PY
+
       - name: Clé de signature
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
