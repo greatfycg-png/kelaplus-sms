@@ -151,6 +151,9 @@ android.permissions = android.permission.INTERNET,
 # (int) Target Android API, should be as high as possible.
 android.api = 36
 
+# (str) Version des build-tools : fixée, sinon Buildozer prend la plus récente publiée (une 38.0.0rc1 introuvable a fait échouer la compilation)
+android.build_tools_version = 36.0.0
+
 # (int) Minimum API your APK / AAB will support.
 android.minapi = 28
 
