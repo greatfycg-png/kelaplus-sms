@@ -143,7 +143,9 @@ android.permissions = android.permission.INTERNET,
     android.permission.WAKE_LOCK,
     android.permission.FOREGROUND_SERVICE,
     android.permission.FOREGROUND_SERVICE_SPECIAL_USE,
-    android.permission.POST_NOTIFICATIONS
+    android.permission.POST_NOTIFICATIONS,
+    android.permission.RECEIVE_BOOT_COMPLETED,
+    android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
 
 # (list) features (adds uses-feature -tags to manifest)
 #android.features = android.hardware.usb.host

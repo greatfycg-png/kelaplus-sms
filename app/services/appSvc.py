@@ -19,7 +19,8 @@ except ImportError:
         platform = "unknown"
 
 # local imports
-from services.postApi import PosiApiServer, set_api_logger, set_serial_port, relais_sms
+from services.postApi import PosiApiServer, set_api_logger, set_serial_port, relais_sms, alertes_telephone
+from services import arriere_plan
 from services.logSvc import LogService
 from services.config import app_name
 
@@ -135,6 +136,17 @@ def app_service_thread():
 
     write_resp() # blank the old file
 
+    # Kelaplus : si le dernier battement est ancien, Android avait arrêté le service (économie de batterie) : on le dit à l'utilisateur.
+    try:
+        ecart = arriere_plan.ecart_depuis_dernier_battement(config_dir)
+        if ecart is not None:
+            alertes_telephone.service_interrompu(ecart)
+        arriere_plan.ecrire_battement(config_dir)
+    except Exception as e:
+        print(f"Battement du service : {e}")
+    dernier_battement = time.time()
+    dernier_controle = 0.0
+
     # Kelaplus : SMS par internet — le téléphone guette les demandes de l'ordinateur sur le relais en ligne, même hors du Wi-Fi de l'école.
     try:
         relais_sms.demarrer()
@@ -161,12 +173,33 @@ def app_service_thread():
                 elif serial_started and serial_req == "none":
                     serial_conn_control("stop")
 
+            # Kelaplus : battement toutes les 30 s ; permission SMS contrôlée chaque minute (Android peut la retirer à une application inutilisée).
+            maintenant = time.time()
+            if maintenant - dernier_battement >= 30:
+                dernier_battement = maintenant
+                try:
+                    arriere_plan.ecrire_battement(config_dir, maintenant)
+                except Exception as e:
+                    print(f"Battement du service : {e}")
+            if platform == "android" and maintenant - dernier_controle >= 60:
+                dernier_controle = maintenant
+                try:
+                    if arriere_plan.permission_sms_accordee() is False:
+                        alertes_telephone.permission_sms_retiree()
+                except Exception as e:
+                    print(f"Contrôle de la permission SMS : {e}")
+
             # put a sleep
             time.sleep(0.2)
     # Exceptions and closure
     except Exception as e:
         print(f"Error in service loop: {e}")
     finally:
+        # Arrêt voulu : le prochain démarrage ne passera pas pour une interruption d'Android.
+        try:
+            arriere_plan.effacer_battement(config_dir)
+        except Exception:
+            pass
         relais_sms.arreter()
         # Stop the API server if it is still running
         if api_started:

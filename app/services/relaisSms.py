@@ -250,8 +250,10 @@ def _http_post(url: str, corps: dict, entetes: dict, delai: float):
 class RelaisSms:
     """ `traiter(demande: dict) -> (statut: int, corps: dict)` fait le travail (envoi du SMS) ; `fichier` : les accès enregistrés. """
 
-    def __init__(self, traiter, fichier: str, http=_http_post, horloge=time.time, pause=time.sleep):
+    def __init__(self, traiter, fichier: str, http=_http_post, horloge=time.time, pause=time.sleep, alerte=None):
         self.traiter = traiter
+        # `alerte` : relais_injoignable(echecs, depuis_s) et relais_retabli() (services/alertes.py) ; facultatif.
+        self.alerte = alerte
         self.fichier = fichier
         self.http = http
         self.horloge = horloge
@@ -297,15 +299,31 @@ class RelaisSms:
         self._rpc(a, "kela_telephone_repondre", {"p_id": ligne["id"], "p_canal": a["canal"], "p_reponse": chiffrer(a["secret"], reponse)}, 15)
 
     # -- boucle de fond
+    def _prevenir(self, nom: str, *args) -> None:
+        """ Prévient l'utilisateur (notification) sans jamais gêner la boucle. """
+        if self.alerte is None:
+            return
+        try:
+            getattr(self.alerte, nom)(*args)
+        except Exception as e:
+            print(f"Alerte du relais : {e}")
+
     def _boucle(self, a: dict) -> None:
         echecs = 0
+        debut_panne = None
         while not self._arret.is_set() and any(x["canal"] == a["canal"] for x in lire_acces(self.fichier)):
             try:
                 self.passer(a, ATTENTE_SERVEUR_S)
+                if echecs > 0:
+                    self._prevenir("relais_retabli")
                 echecs = 0
+                debut_panne = None
             except Exception as e:
                 echecs += 1
+                if debut_panne is None:
+                    debut_panne = self.horloge()
                 print(f"SMS par internet : {e}")
+                self._prevenir("relais_injoignable", echecs, self.horloge() - debut_panne)
                 self.pause(min(60, 2 ** min(echecs, 6)))
 
     def surveiller(self) -> None:

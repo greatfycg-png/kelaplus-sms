@@ -47,6 +47,9 @@ from services import historique
 from services import simRouting
 from services import soldeSms
 from services import miseAJour
+from services import arriere_plan
+from services import alertes
+from services import rythme
 import time
 from services.netSvc import get_network_ips
 from services.config import __version__, app_name
@@ -215,6 +218,7 @@ class OpenSmsApp(MDApp):
             self.config_template["port"] = int(saved_config["port"])
             self.config_template["boot"] = saved_config["boot"]
             self.config_template["permissions"] = saved_config.get("permissions", False)
+            self.config_template["batterie_proposee"] = saved_config.get("batterie_proposee", False)
             print(f"start config check: {self.config_template}")
             self.req_template["port"] = int(self.config_template["port"])
             start_on_launch = self.config_template["boot"]
@@ -252,6 +256,9 @@ class OpenSmsApp(MDApp):
         Clock.schedule_once(lambda dt: self.verifier_mise_a_jour(), 15)
         Clock.schedule_interval(lambda dt: self.verifier_mise_a_jour(), 12 * 3600)
         Clock.schedule_once(self.rafraichir_accueil, 1)
+        # Arrière-plan : à la première ouverture, on propose de lever l'économie de batterie (sinon Android peut arrêter l'envoi des SMS).
+        if platform == "android":
+            Clock.schedule_once(self.proposer_batterie, 10)
         print("Init success...")
 
     def is_service_running(self):
@@ -282,7 +289,7 @@ class OpenSmsApp(MDApp):
             argument = os.environ.get('PYTHON_SERVICE_ARGUMENT', '')
             print(f"PYTHON_SERVICE_ARGUMENT: {argument}")
             #service.start(mActivity, argument)
-            service.start(mActivity, 'icon', 'OpenSMS API', 'Service Running' , argument)
+            service.start(mActivity, 'icon', 'Kelaplus SMS', 'Prêt à envoyer vos SMS (touchez pour ouvrir)', argument)
         self.service_stat = True
 
     def stop_service(self):
@@ -931,6 +938,103 @@ class OpenSmsApp(MDApp):
         self.root.ids.top_back_btn.disabled = False
         self.charger_choix_sim()
         self.charger_soldes_ui()
+        self.charger_arriere_plan()
+
+    ## Arrière-plan, alertes et envoi en masse (services/arriere_plan.py, alertes.py, rythme.py)
+
+    def charger_arriere_plan(self):
+        """ Remplit les cartes « Fonctionner en arrière-plan » et « Envoi en masse » (sans déclencher d'enregistrement). """
+        try:
+            ids = self.root.ids.settings_scr.ids
+            self._chargement_arriere_plan = True
+            try:
+                ids.boot_phone_sw.active = arriere_plan.demarrage_telephone_actif(self.config_dir)
+                ids.alertes_sw.active = alertes.alertes_actives(self.config_dir)
+            finally:
+                self._chargement_arriere_plan = False
+            levee = arriere_plan.economie_batterie_levee()
+            if levee is None:
+                ids.batterie_lbl.text = "Économie de batterie : sans objet sur cet appareil"
+            elif levee:
+                ids.batterie_lbl.text = "Économie de batterie : levée ✓ (Android n'arrête pas l'application)"
+            else:
+                ids.batterie_lbl.text = "Économie de batterie : ACTIVE ✗ (Android peut arrêter l'application)"
+            ids.batterie_lbl.text_color = t.GRIS if levee is None else (t.VERT if levee else t.ROUGE)
+            r = rythme.lire(os.path.join(self.config_dir, "rythme.json"))
+            ids.rythme_lbl.text = f"Rythme actuel : {rythme.LIBELLES[r['mode']]}"
+            ids.adb_cmd.text = arriere_plan.COMMANDE_ADB
+        except Exception as e:
+            print(f"Arrière-plan : affichage impossible : {e}")
+
+    def demander_batterie(self, instance=None):
+        if platform != "android":
+            self.show_toast_msg("Réservé au téléphone Android.", is_error=True)
+            return
+        if arriere_plan.demander_levee_economie_batterie():
+            # L'utilisateur répond dans la fenêtre d'Android : on relit l'état à son retour.
+            Clock.schedule_once(lambda dt: self.charger_arriere_plan(), 6)
+        else:
+            self.show_toast_msg("Réglages de batterie introuvables : ouvrez ceux de l'application.", is_error=True)
+
+    def proposer_batterie(self, dt=None):
+        """ Une seule fois : explique pourquoi lever l'économie de batterie et propose de le faire. """
+        try:
+            if self.config_template.get("batterie_proposee") or arriere_plan.economie_batterie_levee() is not False:
+                return
+            self.config_template["batterie_proposee"] = True
+            Thread(target=self.write_app_conf, daemon=True).start()
+            buttons = MDDialogButtonContainer(
+                Widget(),
+                MDButton(MDButtonText(text="Plus tard", theme_text_color="Custom", text_color=t.GRIS), style="text", on_release=self.txt_dialog_closer),
+                MDButton(MDButtonText(text="Autoriser", theme_text_color="Custom", text_color=t.VIOLET), style="text", on_release=self.accepter_batterie),
+                spacing="8dp",
+            )
+            self.show_text_dialog(
+                "Envoyer même écran éteint",
+                "Pour que Kelaplus SMS continue d'envoyer vos SMS en arrière-plan, autorisez-le à fonctionner sans restriction de batterie. Vous pouvez aussi le faire plus tard : Réglages › Fonctionner en arrière-plan.",
+                None,
+                buttons,
+            )
+        except Exception as e:
+            print(f"Proposition batterie : {e}")
+
+    def accepter_batterie(self, instance=None):
+        self.txt_dialog_closer()
+        self.demander_batterie()
+
+    def basculer_demarrage_telephone(self, interrupteur, actif):
+        if getattr(self, "_chargement_arriere_plan", False):
+            return
+        arriere_plan.regler_demarrage_telephone(bool(actif), self.config_dir)
+        self.show_toast_msg("Le service redémarrera avec le téléphone." if actif else "Le service ne redémarrera plus tout seul avec le téléphone.")
+
+    def basculer_alertes(self, interrupteur, actif):
+        if getattr(self, "_chargement_arriere_plan", False):
+            return
+        alertes.regler_alertes(self.config_dir, bool(actif))
+        self.show_toast_msg("Alertes activées." if actif else "Alertes désactivées.")
+
+    def ouvrir_demarrage_auto(self, instance=None):
+        if platform != "android" or not arriere_plan.ouvrir_demarrage_automatique():
+            self.show_toast_msg("Réservé au téléphone Android.", is_error=True)
+
+    def ouvrir_parametres_app(self, instance=None):
+        if platform != "android" or not arriere_plan.ouvrir_parametres_application():
+            self.show_toast_msg("Réservé au téléphone Android.", is_error=True)
+
+    def choisir_rythme(self, mode):
+        try:
+            chemin = os.path.join(self.config_dir, "rythme.json")
+            actuel = rythme.lire(chemin)
+            rythme.ecrire(chemin, {"mode": mode, "pause_s": actuel["pause_s"]})
+            self.charger_arriere_plan()
+            self.show_toast_msg("Rythme d'envoi enregistré : " + rythme.LIBELLES[mode])
+        except Exception as e:
+            self.show_toast_msg(f"Rythme non enregistré : {e}", is_error=True)
+
+    def copier_commande_adb(self, instance=None):
+        Clipboard.copy(arriere_plan.COMMANDE_ADB)
+        self.show_toast_msg("Commande copiée : collez-la dans l'invite de commandes de l'ordinateur.")
 
     ## Choix de la SIM selon l'opérateur du destinataire (services/simRouting.py)
 

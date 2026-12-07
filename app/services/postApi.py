@@ -22,6 +22,8 @@ from services import relaisSms
 from services import historique
 from services import simRouting
 from services import soldeSms
+from services import rythme
+from services import alertes
 
 # OS specific
 #try:
@@ -53,6 +55,11 @@ else:
     serial_mgr = SerialConDesktop()
 
 config_dir = join(base_path, 'config')
+
+# Kelaplus : rythme d'envoi (envoi en masse, services/rythme.py) et alertes du téléphone (services/alertes.py).
+fichier_rythme = join(config_dir, 'rythme.json')
+limiteur_envois = rythme.Limiteur()
+alertes_telephone = alertes.Alertes(config_dir)
 
 ## Functions
 
@@ -133,6 +140,13 @@ def envoyer_sms_direct(number: str, text: str, nom_client: str = "") -> bool:
         sim = simRouting.choisir_sim(valid_phone, simRouting.sims_actives(), simRouting.lire_reglages())
     except Exception as e:
         print(f"SIM : choix impossible, SIM par défaut : {e}")
+    # Rythme d'envoi : en mode « limite », PauseEnvoi refuse l'envoi quand la limite d'Android est proche ; en mode « étalé », on attend un peu.
+    reglages_rythme = rythme.lire(fichier_rythme)
+    try:
+        rythme.preparer_envoi(limiteur_envois, reglages_rythme)
+    except rythme.PauseEnvoi as pause:
+        log_activities(f"Envoi en pause (limite d'Android) : {int(pause.attente)} s")
+        raise
     stat = sms_api.send_sms(valid_phone, text, sim["id"] if sim else None)
     # Kelaplus : chaque envoi est gardé dans l'historique du téléphone (onglet « Historique »).
     try:
@@ -142,9 +156,15 @@ def envoyer_sms_direct(number: str, text: str, nom_client: str = "") -> bool:
     if stat:
         print(f"SMS dispatched to: {valid_phone}")
         log_activities(f"SMS dispatched to: {valid_phone}")
+        envois = limiteur_envois.noter()
+        alertes_telephone.envoi_reussi()
+        # Sans rythme réglé, on prévient avant qu'Android ne demande son autorisation (envoi en masse).
+        if reglages_rythme.get("mode") == "libre" and envois >= rythme.SEUIL_AVERTISSEMENT:
+            alertes_telephone.approche_limite_masse(envois)
     else:
         print(f"SMS failed to: {valid_phone}")
         log_activities(f"SMS failed to: {valid_phone}")
+        alertes_telephone.echec_envoi()
     return bool(stat)
 
 # data formatting for request
@@ -292,6 +312,9 @@ async def process_sms_req(
             status_code=400,
             detail="Invalid phone number",
         )
+    except rythme.PauseEnvoi as pause:
+        # Cause passagère : Kelaplus garde le SMS en attente et le renvoie tout seul.
+        raise HTTPException(status_code=503, detail=rythme.message_pause(pause.attente))
 
     if server.kivyCallback:
         Thread(
@@ -365,9 +388,11 @@ def traiter_demande_relais(demande: dict):
         ok = envoyer_sms_direct(str(demande.get("number", "")), str(demande.get("text", "")), "internet")
     except ValueError:
         return 400, {"detail": "Invalid phone number"}
+    except rythme.PauseEnvoi as pause:
+        return 503, {"detail": rythme.message_pause(pause.attente)}
     return (200, {"stat": True}) if ok else (500, {"detail": "Le téléphone n'a pas pu envoyer le SMS (permission SMS, carte SIM ou réseau)."})
 
-relais_sms = relaisSms.RelaisSms(traiter_demande_relais, fichier_relais_sms)
+relais_sms = relaisSms.RelaisSms(traiter_demande_relais, fichier_relais_sms, alerte=alertes_telephone)
 
 @app.post("/kelaplus/relais")
 async def kelaplus_relais(item: RelaisData, request: Request, client: dict = Depends(verify_api_key)):

@@ -261,6 +261,176 @@ Builder.load_string(f'''
                         theme_text_color: "Custom"
                         text_color: "white"
 
+            CarteKela:
+                TitreCarte:
+                    icon: "battery-heart-outline"
+                    text: "Fonctionner en arrière-plan"
+                MDLabel:
+                    text: "Pour que les SMS partent même écran éteint, application fermée ou après un redémarrage du téléphone, Android ne doit pas arrêter Kelaplus SMS pour économiser la batterie."
+                    font_style: "Body"
+                    role: "small"
+                    theme_text_color: "Custom"
+                    text_color: "{t.GRIS}"
+                    adaptive_height: True
+                MDLabel:
+                    id: batterie_lbl
+                    text: "Économie de batterie : —"
+                    font_style: "Body"
+                    role: "medium"
+                    theme_text_color: "Custom"
+                    text_color: "{t.TEXTE}"
+                    adaptive_height: True
+                MDButton:
+                    theme_bg_color: "Custom"
+                    md_bg_color: "{t.VIOLET}"
+                    pos_hint: {{"center_x": .5}}
+                    on_release: app.demander_batterie()
+                    MDButtonIcon:
+                        icon: "battery-check-outline"
+                        theme_icon_color: "Custom"
+                        icon_color: "white"
+                    MDButtonText:
+                        text: "Autoriser en arrière-plan"
+                        theme_text_color: "Custom"
+                        text_color: "white"
+                LigneReglage:
+                    MDListItemLeadingIcon:
+                        icon: "restart"
+                        theme_icon_color: "Custom"
+                        icon_color: "{t.VIOLET}"
+                    MDListItemHeadlineText:
+                        text: "Démarrer avec le téléphone"
+                    MDListItemSupportingText:
+                        text: "Le service repart après un redémarrage"
+                    MDSwitch:
+                        id: boot_phone_sw
+                        pos_hint: {{"center_y": 0.5}}
+                        icon_active: "check"
+                        icon_inactive: "close"
+                        theme_thumb_color: "Custom"
+                        thumb_color_active: "white"
+                        theme_track_color: "Custom"
+                        track_color_active: "{t.VIOLET}"
+                        on_active: app.basculer_demarrage_telephone(self, self.active)
+                LigneReglage:
+                    MDListItemLeadingIcon:
+                        icon: "bell-alert-outline"
+                        theme_icon_color: "Custom"
+                        icon_color: "{t.VIOLET}"
+                    MDListItemHeadlineText:
+                        text: "Alertes du téléphone"
+                    MDListItemSupportingText:
+                        text: "Échec d'envoi, relais injoignable, permission retirée"
+                    MDSwitch:
+                        id: alertes_sw
+                        pos_hint: {{"center_y": 0.5}}
+                        icon_active: "check"
+                        icon_inactive: "close"
+                        theme_thumb_color: "Custom"
+                        thumb_color_active: "white"
+                        theme_track_color: "Custom"
+                        track_color_active: "{t.VIOLET}"
+                        on_active: app.basculer_alertes(self, self.active)
+                MDButton:
+                    style: "outlined"
+                    pos_hint: {{"center_x": .5}}
+                    on_release: app.ouvrir_demarrage_auto()
+                    MDButtonIcon:
+                        icon: "rocket-launch-outline"
+                        theme_icon_color: "Custom"
+                        icon_color: "{t.GRIS}"
+                    MDButtonText:
+                        text: "Démarrage automatique (Xiaomi, Tecno…)"
+                        theme_text_color: "Custom"
+                        text_color: "{t.GRIS}"
+
+            CarteKela:
+                TitreCarte:
+                    icon: "message-text-outline"
+                    text: "Envoi en masse"
+                MDLabel:
+                    text: "Android demande « Autoriser ? » quand une application envoie plus de 30 SMS en 30 minutes. Une application ne peut pas supprimer cette demande : choisissez comment l'éviter."
+                    font_style: "Body"
+                    role: "small"
+                    theme_text_color: "Custom"
+                    text_color: "{t.GRIS}"
+                    adaptive_height: True
+                MDLabel:
+                    id: rythme_lbl
+                    text: "Rythme actuel : —"
+                    font_style: "Body"
+                    role: "medium"
+                    theme_text_color: "Custom"
+                    text_color: "{t.TEXTE}"
+                    adaptive_height: True
+                MDButton:
+                    style: "outlined"
+                    pos_hint: {{"center_x": .5}}
+                    on_release: app.choisir_rythme("libre")
+                    MDButtonText:
+                        text: "Libre (sans pause)"
+                MDButton:
+                    style: "outlined"
+                    pos_hint: {{"center_x": .5}}
+                    on_release: app.choisir_rythme("limite")
+                    MDButtonText:
+                        text: "Respecter la limite d'Android (28 SMS en 30 min)"
+                MDButton:
+                    style: "outlined"
+                    pos_hint: {{"center_x": .5}}
+                    on_release: app.choisir_rythme("etale")
+                    MDButtonText:
+                        text: "Étalé : une pause entre deux SMS"
+                MDLabel:
+                    text: "Au rythme « limite », au-delà de 28 SMS en 30 minutes le téléphone refuse l'envoi pour l'instant : Kelaplus garde les SMS en attente et les renvoie tout seul."
+                    font_style: "Body"
+                    role: "small"
+                    theme_text_color: "Custom"
+                    text_color: "{t.GRIS}"
+                    adaptive_height: True
+                MDLabel:
+                    text: "Pour lever la limite d'Android sur ce téléphone (une seule fois, depuis un ordinateur, téléphone branché en USB, débogage USB activé) :"
+                    font_style: "Body"
+                    role: "small"
+                    theme_text_color: "Custom"
+                    text_color: "{t.GRIS}"
+                    adaptive_height: True
+                MDTextField:
+                    id: adb_cmd
+                    mode: "outlined"
+                    readonly: True
+                MDButton:
+                    style: "outlined"
+                    pos_hint: {{"center_x": .5}}
+                    on_release: app.copier_commande_adb()
+                    MDButtonIcon:
+                        icon: "content-copy"
+                        theme_icon_color: "Custom"
+                        icon_color: "{t.GRIS}"
+                    MDButtonText:
+                        text: "Copier la commande"
+                        theme_text_color: "Custom"
+                        text_color: "{t.GRIS}"
+                MDLabel:
+                    text: "Sur Xiaomi (MIUI) : Paramètres › Applications › Autorisations › « Envoyer des SMS » › Toujours autoriser."
+                    font_style: "Body"
+                    role: "small"
+                    theme_text_color: "Custom"
+                    text_color: "{t.GRIS}"
+                    adaptive_height: True
+                MDButton:
+                    style: "outlined"
+                    pos_hint: {{"center_x": .5}}
+                    on_release: app.ouvrir_parametres_app()
+                    MDButtonIcon:
+                        icon: "cog-outline"
+                        theme_icon_color: "Custom"
+                        icon_color: "{t.GRIS}"
+                    MDButtonText:
+                        text: "Ouvrir les autorisations de l'application"
+                        theme_text_color: "Custom"
+                        text_color: "{t.GRIS}"
+
 
     MDBoxLayout:
         orientation: "horizontal"
