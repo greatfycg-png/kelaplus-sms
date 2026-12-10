@@ -55,6 +55,28 @@ jobs:
           p.write_text(s.replace(old, new))
           PY
 
+      - name: Buildozer transmet les récepteurs et le fournisseur au manifeste
+        # Buildozer 1.6.0 ignore la clé « android.extra_manifest_application_xml » : le récepteur de démarrage (BootReceiver), celui du bouton « Arrêter » et le
+        # fournisseur de la mise à jour n'étaient donc PAS dans le manifeste. Notre p4a (dasfix) sait les recevoir (--extra-manifest-application-xml) : on
+        # apprend à Buildozer à les lui passer.
+        run: |
+          python - <<'PY'
+          import pathlib
+          import buildozer.targets.android as a
+          p = pathlib.Path(a.__file__)
+          s = p.read_text()
+          old = "        # support for extra-manifest-application-arguments"
+          new = (
+              "        extra_app_xml = self.buildozer.config.getdefault('app', 'android.extra_manifest_application_xml', '')\n"
+              "        if extra_app_xml:\n"
+              "            cmd.append('--extra-manifest-application-xml')\n"
+              "            cmd.append('{}'.format(open(extra_app_xml, 'rt').read()))\n"
+              + old
+          )
+          assert old in s, 'buildozer a change : correctif a revoir'
+          p.write_text(s.replace(old, new, 1))
+          PY
+
       - name: Clé de signature
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -77,6 +99,11 @@ jobs:
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n1)
           "$BT/apksigner" verify --print-certs "$APK" | tee signature.txt
           grep -q "CN=Kelaplus SMS" signature.txt
+          # Le manifeste doit contenir le récepteur de démarrage et le fournisseur de la mise à jour.
+          "$BT/aapt2" dump xmltree --file AndroidManifest.xml "$APK" > manifeste.txt
+          grep -q "BootReceiver" manifeste.txt
+          grep -q "ApkProvider" manifeste.txt
+          "$BT/aapt2" dump badging "$APK" | grep -q "minSdkVersion:'24'"
           cp "$APK" KelaplusSMS.apk
 
       - name: Garder l'APK (artefact)
