@@ -47,6 +47,7 @@ from services import historique
 from services import simRouting
 from services import soldeSms
 from services import miseAJour
+from services import installApk
 from services import arriere_plan
 from services import alertes
 from services import rythme
@@ -886,16 +887,89 @@ class OpenSmsApp(MDApp):
         )
         self.show_text_dialog(
             f"Nouvelle version {derniere['version']} disponible",
-            f"Vous avez la version {__version__}. « Mettre à jour » télécharge le fichier KelaplusSMS.apk : ouvrez-le à la fin du téléchargement "
-            "et appuyez sur « Mettre à jour ». Vos réglages, l'historique des SMS et la connexion avec Kelaplus sont conservés.",
+            f"Vous avez la version {__version__}. « Mettre à jour » télécharge la mise à jour dans l'application puis lance l'installation : "
+            "appuyez sur « Mettre à jour » quand Android le demande. Vos réglages, l'historique des SMS et la connexion avec Kelaplus sont conservés.",
             None,
             buttons,
         )
 
     def telecharger_mise_a_jour(self, instance=None):
+        """ Android : télécharge la mise à jour DANS l'application (avec le pourcentage), puis ouvre l'installateur d'Android dessus. Ailleurs : le navigateur. """
         self.txt_dialog_closer()
-        self.open_link(instance, miseAJour.LIEN_APK)
-        self.show_toast_msg("Téléchargement lancé : ouvrez KelaplusSMS.apk à la fin pour installer la mise à jour.")
+        if platform != "android":
+            self.open_link(instance, miseAJour.LIEN_APK)
+            self.show_toast_msg("Téléchargement lancé dans le navigateur.")
+            return
+        # Déjà téléchargée pendant cette session (l'utilisateur revient des réglages d'Android) : on passe directement à l'installation.
+        if getattr(self, "maj_prete", None) and os.path.exists(self.maj_prete):
+            self.installer_mise_a_jour()
+            return
+        self.maj_annulee = False
+        self.maj_etat = MDLabel(text="Connexion…", adaptive_height=True)
+        buttons = MDDialogButtonContainer(
+            Widget(),
+            MDButton(MDButtonText(text="Annuler"), style="text", on_release=self.annuler_mise_a_jour),
+            spacing="8dp",
+        )
+        self.show_text_dialog(
+            "Téléchargement de la mise à jour",
+            "Gardez l'application ouverte. L'installation se lance toute seule à la fin.",
+            MDDialogContentContainer(self.maj_etat),
+            buttons,
+        )
+        Thread(target=self._telecharger_maj, daemon=True).start()
+
+    def annuler_mise_a_jour(self, instance=None):
+        self.maj_annulee = True
+        self.txt_dialog_closer()
+
+    def _telecharger_maj(self):
+        dernier = [0.0]
+
+        def progres(fait, total):
+            maintenant = time.time()
+            if maintenant - dernier[0] < 0.3 and fait != total:
+                return
+            dernier[0] = maintenant
+            texte = f"{int(fait * 100 / total)} %  ({fait / 1_000_000:.1f} sur {total / 1_000_000:.1f} Mo)" if total else f"{fait / 1_000_000:.1f} Mo reçus"
+            Clock.schedule_once(lambda dt: setattr(self.maj_etat, "text", texte))
+
+        try:
+            chemin = miseAJour.telecharger(installApk.chemin_apk(), progres=progres, annule=lambda: self.maj_annulee)
+        except InterruptedError:
+            return
+        except Exception as e:
+            print(f"Mise à jour : téléchargement impossible : {e}")
+            msg = str(e) if isinstance(e, ValueError) else "Téléchargement impossible : le téléphone est-il connecté à internet ?"
+            Clock.schedule_once(lambda dt: (self.txt_dialog_closer(), self.show_toast_msg(msg, is_error=True)))
+            return
+        self.maj_prete = chemin
+        Clock.schedule_once(lambda dt: (self.txt_dialog_closer(), self.installer_mise_a_jour()))
+
+    def installer_mise_a_jour(self, instance=None):
+        """ Ouvre l'installateur d'Android. Android 8+ : l'application doit d'abord être autorisée à installer (réglage « Installer des applications inconnues »). """
+        self.txt_dialog_closer()
+        if installApk.peut_installer() is False:
+            buttons = MDDialogButtonContainer(
+                Widget(),
+                MDButton(MDButtonText(text="Plus tard"), style="text", on_release=self.txt_dialog_closer),
+                MDButton(
+                    MDButtonText(text="Ouvrir le réglage", theme_text_color="Custom", text_color=t.VIOLET),
+                    style="text",
+                    on_release=lambda *a: (self.txt_dialog_closer(), installApk.ouvrir_autorisation()),
+                ),
+                spacing="8dp",
+            )
+            self.show_text_dialog(
+                "Autoriser l'installation",
+                "La mise à jour est téléchargée. Autorisez Kelaplus SMS à installer des applications dans le réglage qui s'ouvre, revenez ici, "
+                "puis appuyez de nouveau sur « Mettre à jour » : l'installation se lancera aussitôt.",
+                None,
+                buttons,
+            )
+            return
+        if not installApk.installer():
+            self.show_toast_msg("Impossible d'ouvrir l'installation. Ouvrez le fichier KelaplusSMS.apk du dossier Téléchargements.", is_error=True)
 
     def options_avancees(self, instance=None):
         """ Menu ☰ › Options avancées : réservé au technicien. La clé API manuelle ne sert pas avec Kelaplus. """

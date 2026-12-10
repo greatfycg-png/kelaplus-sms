@@ -188,26 +188,34 @@ def _afficher_android(titre: str, texte: str) -> None:
 
     contexte = _contexte()
     Context = autoclass("android.content.Context")
-    NotificationChannel = autoclass("android.app.NotificationChannel")
+    try:
+        NotificationChannel = autoclass("android.app.NotificationChannel")
+    except Exception:
+        NotificationChannel = None  # Android 7 et moins
     NotificationManager = autoclass("android.app.NotificationManager")
     Builder = autoclass("android.app.Notification$Builder")
     BigTextStyle = autoclass("android.app.Notification$BigTextStyle")
     PendingIntent = autoclass("android.app.PendingIntent")
 
     gestionnaire = contexte.getSystemService(Context.NOTIFICATION_SERVICE)
-    canal = NotificationChannel(CANAL_ID, CANAL_NOM, NotificationManager.IMPORTANCE_HIGH)
-    canal.setDescription("Problèmes d'envoi, relais injoignable, permission retirée.")
-    gestionnaire.createNotificationChannel(canal)
+    # Android 8 et plus : les notifications passent par un « canal » ; Android 7 (API 24-25) n'en a pas (la classe n'existe pas).
+    avec_canal = int(autoclass("android.os.Build$VERSION").SDK_INT) >= 26
+    if avec_canal:
+        canal = NotificationChannel(CANAL_ID, CANAL_NOM, NotificationManager.IMPORTANCE_HIGH)
+        canal.setDescription("Problèmes d'envoi, relais injoignable, permission retirée.")
+        gestionnaire.createNotificationChannel(canal)
 
     ouvrir = contexte.getPackageManager().getLaunchIntentForPackage(contexte.getPackageName())
     intention = PendingIntent.getActivity(contexte, 0, ouvrir, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT) if ouvrir else None
 
-    constructeur = Builder(contexte, CANAL_ID)
+    constructeur = Builder(contexte, CANAL_ID) if avec_canal else Builder(contexte)
     constructeur.setContentTitle(titre)
     constructeur.setContentText(texte)
     constructeur.setStyle(BigTextStyle().bigText(texte))
     constructeur.setSmallIcon(contexte.getApplicationInfo().icon)
     constructeur.setAutoCancel(True)
+    if not avec_canal:
+        constructeur.setPriority(1)  # PRIORITY_HIGH : sans canal, c'est la notification elle-même qui porte l'importance
     if intention is not None:
         constructeur.setContentIntent(intention)
     gestionnaire.notify(int(time.time()) % 2_000_000_000, constructeur.build())

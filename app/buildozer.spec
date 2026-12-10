@@ -145,7 +145,8 @@ android.permissions = android.permission.INTERNET,
     android.permission.FOREGROUND_SERVICE_SPECIAL_USE,
     android.permission.POST_NOTIFICATIONS,
     android.permission.RECEIVE_BOOT_COMPLETED,
-    android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
+    android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+    android.permission.REQUEST_INSTALL_PACKAGES
 
 # (list) features (adds uses-feature -tags to manifest)
 #android.features = android.hardware.usb.host
@@ -155,7 +156,8 @@ android.api = 36
 
 
 # (int) Minimum API your APK / AAB will support.
-android.minapi = 28
+# Android 7.0 (API 24) et plus : jusqu'ici 28 (Android 9) écartait les téléphones plus anciens (téléphones d'opérateur d'entrée de gamme).
+android.minapi = 24
 
 # (int) Android SDK version to use
 #android.sdk = 20
@@ -336,7 +338,8 @@ android.manifest.orientation = fullSensor
 
 # (list) The Android archs to build for, choices: armeabi-v7a, arm64-v8a, x86, x86_64
 # In past, was `android.arch` as we weren't supporting builds for multiple archs at the same time.
-android.archs = arm64-v8a
+# 32 bits (armeabi-v7a) ET 64 bits : beaucoup de téléphones d'entrée de gamme (Android Go, offres d'opérateur) sont en 32 bits et refusaient l'APK 64 bits seul.
+android.archs = arm64-v8a, armeabi-v7a
 
 # (int) overrides automatic versionCode computation (used in build.gradle)
 # this is not the same as app version and should only be edited if you know what you're doing
