@@ -2,6 +2,12 @@
 
 ## Changes
 
+### 1.9.1
+- Le téléphone ne s'endort plus tant que le service tourne : verrou de réveil du processeur et verrou Wi-Fi, repris chaque minute. [android]
+- Le service démarre le serveur lui-même (réglage « démarrer tout seul »), sans attendre que l'application soit ouverte ; une erreur de démarrage ne l'arrête plus. [android]
+- Le bouton d'arrêt est respecté : le service ne relance pas un serveur arrêté volontairement. [android]
+- Compatible tous processeurs (arm64, 32 bits, Intel) ; code de version corrigé pour se mettre à jour par-dessus la 1.8. [android]
+
 ### 1.0.0
 - Adding Desktop support via [EC200U Module](https://www.quectel.com/product/lte-ec200u-series/) and technically should work with other such modules via the `AT` commands.
 - Both CLI & GUI can be used from Desktop platform. See the [README](./README.md) for more details.

@@ -144,8 +144,10 @@ def app_service_thread():
         arriere_plan.ecrire_battement(config_dir)
     except Exception as e:
         print(f"Battement du service : {e}")
+    arriere_plan.prendre_verrous()
     dernier_battement = time.time()
     dernier_controle = 0.0
+    prochain_essai_serveur = 0.0
 
     # Kelaplus : SMS par internet — le téléphone guette les demandes de l'ordinateur sur le relais en ligne, même hors du Wi-Fi de l'école.
     try:
@@ -160,10 +162,21 @@ def app_service_thread():
 
             # handle api server
             server_stat = req_data.get("server", "")
-            if not api_started and server_stat == "start":
-                api_server_control("start")
-            elif api_started and server_stat == "stop":
-                api_server_control("stop")
+            # Kelaplus : le service démarre le serveur LUI-MÊME (réglage « démarrer tout seul » de config.json), sans attendre que l'écran ait écrit « start » :
+            # sinon, après un redémarrage du service écran fermé, l'ordinateur ne joignait plus le téléphone avant qu'on rouvre l'application.
+            # Une erreur de démarrage (port pris…) ne doit jamais arrêter le service : on réessaie dans 10 secondes.
+            if time.time() >= prochain_essai_serveur:
+                try:
+                    conf_app = arriere_plan.lire_config_app(config_dir)
+                    voulu = arriere_plan.serveur_a_demarrer(req_data, conf_app)
+                    if not api_started and voulu:
+                        req_data["port"] = arriere_plan.port_du_serveur(req_data, conf_app)
+                        api_server_control("start")
+                    elif api_started and server_stat == "stop":
+                        api_server_control("stop")
+                except Exception as e:
+                    print(f"Serveur : {e}")
+                    prochain_essai_serveur = time.time() + 10
 
             # handle serial request
             if platform != "android":
@@ -183,6 +196,7 @@ def app_service_thread():
                     print(f"Battement du service : {e}")
             if platform == "android" and maintenant - dernier_controle >= 60:
                 dernier_controle = maintenant
+                arriere_plan.prendre_verrous()
                 try:
                     if arriere_plan.permission_sms_accordee() is False:
                         alertes_telephone.permission_sms_retiree()
@@ -200,6 +214,7 @@ def app_service_thread():
             arriere_plan.effacer_battement(config_dir)
         except Exception:
             pass
+        arriere_plan.rendre_verrous()
         relais_sms.arreter()
         # Stop the API server if it is still running
         if api_started:

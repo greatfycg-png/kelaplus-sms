@@ -11,6 +11,7 @@ Pour que Kelaplus SMS envoie les SMS même écran éteint, application fermée o
 Les fonctions de fichier sont pures (dossier passé en argument, testées) ; les fonctions Android sont sans effet ailleurs.
 """
 
+import json
 import os
 import time
 from os.path import join
@@ -95,6 +96,95 @@ def ecart_depuis_dernier_battement(dossier: str = DOSSIER_CONFIG, maintenant: fl
     if dernier is None:
         return None
     return max(0.0, (maintenant if maintenant is not None else time.time()) - dernier)
+
+
+# ── Serveur : démarrage par le service lui-même ────────────────────────────────────────────────────────────────────────────────────
+
+
+def lire_config_app(dossier: str = DOSSIER_CONFIG) -> dict:
+    """ Les réglages écrits par l'écran (config.json) : le service les lit lui-même pour ne pas dépendre de l'écran ouvert. """
+    try:
+        with open(join(dossier, "config.json"), "r", encoding="utf-8") as f:
+            donnees = json.load(f)
+        return donnees if isinstance(donnees, dict) else {}
+    except Exception:
+        return {}
+
+
+def serveur_a_demarrer(requete: dict, conf: dict) -> bool:
+    """ Le serveur doit-il tourner ? Oui si l'écran l'a demandé, ou si « démarrer tout seul » est actif (par défaut) sans arrêt voulu par l'utilisateur. """
+    if str((requete or {}).get("server", "")) == "start":
+        return True
+    if (requete or {}).get("arret_voulu"):
+        return False
+    return bool((conf or {}).get("boot", True))
+
+
+def port_du_serveur(requete: dict, conf: dict, defaut: int = 9292) -> int:
+    for source in (requete or {}, conf or {}):
+        try:
+            port = int(source.get("port"))
+            if 0 < port < 65536:
+                return port
+        except (TypeError, ValueError):
+            continue
+    return defaut
+
+
+# ── Verrous : le téléphone ne s'endort pas tant que le service tourne ─────────────────────────────────────────────────────────────────
+
+_verrous = {"cpu": None, "wifi": None}
+
+
+def _contexte_service():
+    from jnius import autoclass
+
+    return autoclass("org.kivy.android.PythonService").mService
+
+
+def prendre_verrous() -> bool:
+    """ Verrou de réveil du processeur + verrou Wi-Fi : sans eux, Android coupe le Wi-Fi et le processeur écran éteint, et l'ordinateur ne joint plus le téléphone.
+    Appelée à chaque tour (toutes les minutes) : reprend un verrou perdu. Retourne True si les deux sont tenus ; sans effet hors Android. """
+    if platform != "android":
+        return False
+    try:
+        contexte = _contexte_service()
+        if contexte is None:
+            return False
+        if _verrous["cpu"] is None or not _verrous["cpu"].isHeld():
+            gestionnaire = contexte.getSystemService("power")
+            verrou = gestionnaire.newWakeLock(1, "KelaplusSMS::Service")  # PARTIAL_WAKE_LOCK
+            verrou.setReferenceCounted(False)
+            verrou.acquire()
+            _verrous["cpu"] = verrou
+        if _verrous["wifi"] is None or not _verrous["wifi"].isHeld():
+            wifi = contexte.getApplicationContext().getSystemService("wifi")
+            verrou_wifi = None
+            for mode in (3, 1):  # WIFI_MODE_FULL_HIGH_PERF, puis WIFI_MODE_FULL
+                try:
+                    verrou_wifi = wifi.createWifiLock(mode, "KelaplusSMS::Wifi")
+                    break
+                except Exception:
+                    continue
+            if verrou_wifi is not None:
+                verrou_wifi.setReferenceCounted(False)
+                verrou_wifi.acquire()
+                _verrous["wifi"] = verrou_wifi
+        return bool(_verrous["cpu"] is not None and _verrous["cpu"].isHeld())
+    except Exception as e:
+        print(f"Verrous de réveil : {e}")
+        return False
+
+
+def rendre_verrous() -> None:
+    for nom in ("cpu", "wifi"):
+        verrou = _verrous.get(nom)
+        _verrous[nom] = None
+        try:
+            if verrou is not None and verrou.isHeld():
+                verrou.release()
+        except Exception:
+            pass
 
 
 # ── Android : batterie, permissions, réglages ───────────────────────────────────────────────────────────────────────────────────────

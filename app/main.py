@@ -462,9 +462,12 @@ class OpenSmsApp(MDApp):
             self.start_service()
         if not self.api_started:
             self.req_template["server"] = "start"
+            self.req_template["arret_voulu"] = False
             self.write_request()
         else:
+            # « arret_voulu » : le service ne doit pas le relancer tout seul (voir arriere_plan.serveur_a_demarrer).
             self.req_template["server"] = "stop"
+            self.req_template["arret_voulu"] = True
             self.write_request()
 
     def check_request_android_permission(self):

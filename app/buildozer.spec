@@ -339,11 +339,13 @@ android.manifest.orientation = fullSensor
 # (list) The Android archs to build for, choices: armeabi-v7a, arm64-v8a, x86, x86_64
 # In past, was `android.arch` as we weren't supporting builds for multiple archs at the same time.
 # 32 bits (armeabi-v7a) ET 64 bits : beaucoup de téléphones d'entrée de gamme (Android Go, offres d'opérateur) sont en 32 bits et refusaient l'APK 64 bits seul.
-android.archs = arm64-v8a, armeabi-v7a
+# Tous les processeurs : 64 bits (arm64-v8a), 32 bits (armeabi-v7a), et Intel (x86, x86_64) pour les tablettes et téléphones Intel.
+android.archs = arm64-v8a, armeabi-v7a, x86, x86_64
 
 # (int) overrides automatic versionCode computation (used in build.gradle)
 # this is not the same as app version and should only be edited if you know what you're doing
-# android.numeric_version = 1
+# Code de version interne : doit dépasser celui des versions déjà installées (1.8.0 = 102810800), sinon Android refuse la mise à jour.
+android.numeric_version = 102900100
 
 # (bool) enables Android auto backup feature (Android API >=23)
 android.allow_backup = True
